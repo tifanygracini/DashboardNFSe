@@ -16,8 +16,7 @@ import pandas as pd
 
 from nfse.data.database import DestinoBanco
 from nfse.domain.documentos import so_digitos
-from nfse.domain.empresa import (CERT_AUSENTE, CERT_OK, CERT_VENCENDO, CERT_VENCIDO, REGIMES,
-                                 situacao_certificado)
+from nfse.domain.empresa import PROC_NAO_VERIFICADA, PROC_OK, PROC_SEM, REGIMES, situacao_procuracao
 from nfse.services import relatorios_service as rel
 from nfse.web.formatters import brl
 from nfse.web.marca import Marca
@@ -31,8 +30,8 @@ SITUACOES = {
     "": "Todas",
     "com_notas": "Com notas no período",
     "sem_notas": "Sem notas no período",
-    "cert_pendente": "Certificado vencido, vencendo ou ausente",
-    "erro_robo": "Robô com erro ou sem certificado",
+    "sem_procuracao": "Sem procuração para a Informe",
+    "erro_robo": "Robô com erro",
 }
 ORDENS = {
     "faturamento": "Faturamento",
@@ -40,10 +39,13 @@ ORDENS = {
     "codigo": "Código Domínio",
     "notas": "Nº de notas",
 }
-ROTULO_CERT = {CERT_OK: ("válido", "selo--ok"), CERT_VENCENDO: ("vence em breve", "selo--ouro"),
-               CERT_VENCIDO: ("vencido", "selo--alerta"), CERT_AUSENTE: ("sem certificado", "")}
+ROTULO_PROC = {PROC_OK: ("ok", "selo--ok"), PROC_SEM: ("sem procuração", "selo--alerta"),
+               PROC_NAO_VERIFICADA: ("não verificada", "")}
+DICA_PROC = {PROC_OK: "O ADN aceitou o certificado da Informe para esta empresa",
+             PROC_SEM: "O ADN recusou: a empresa precisa dar procuração eletrônica à Informe no e-CAC",
+             PROC_NAO_VERIFICADA: "Ainda sem uma consulta ao ADN que confirme a procuração"}
 ROTULO_ROBO = {"ok": ("ok", "selo--ok"), "aguardando": ("ok", "selo--ok"), "erro": ("erro", "selo--alerta"),
-               "sem_certificado": ("parado", "selo--ouro")}
+               "sem_procuracao": ("parado", "selo--ouro")}
 
 
 @dataclass(frozen=True)
@@ -155,10 +157,10 @@ def _filtrar(df: pd.DataFrame, f: FiltrosCarteira, aplicar_regime: bool = True) 
         df = df[df["notas"] > 0]
     elif f.situacao == "sem_notas":
         df = df[df["notas"] == 0]
-    elif f.situacao == "cert_pendente":
-        df = df[df["cert_situacao"] != CERT_OK]
+    elif f.situacao == "sem_procuracao":
+        df = df[df["proc_situacao"] == PROC_SEM]
     elif f.situacao == "erro_robo":
-        df = df[df["robo_situacao"].fillna("").isin(["erro", "sem_certificado"])]
+        df = df[df["robo_situacao"].fillna("") == "erro"]
     return df
 
 
@@ -176,12 +178,12 @@ def _ordenar(df: pd.DataFrame, ordem: str) -> pd.DataFrame:
 def tabela(dados: DadosCarteira, f: FiltrosCarteira) -> tuple[pd.DataFrame, pd.DataFrame]:
     """(todas as empresas ativas com os totais do período, as que passam nos filtros), já ordenadas."""
     base = rel.carteira(dados.empresas, dados.resumo, f.competencias)
-    base["cert_situacao"] = base["cert_validade"].map(lambda v: situacao_certificado(v if isinstance(v, str) else None))
+    base["proc_situacao"] = base["robo_situacao"].map(lambda v: situacao_procuracao(v if isinstance(v, str) else None))
     return base, _ordenar(_filtrar(base, f), f.ordem)
 
 
 def _linha(x: dict) -> dict:
-    cert_rotulo, cert_classe = ROTULO_CERT[x["cert_situacao"]]
+    proc_rotulo, proc_classe = ROTULO_PROC[x["proc_situacao"]]
     robo = x.get("robo_situacao") or ""
     robo_rotulo, robo_classe = ROTULO_ROBO.get(robo, ("—", ""))
     return {
@@ -192,9 +194,7 @@ def _linha(x: dict) -> dict:
         "regime_original": x.get("regime_acessorias") or "",
         "faturamento": brl(x["faturamento"]), "tomados": brl(x["tomados"]), "notas": int(x["notas"]),
         "ultima": _data_br(x.get("ultima_emissao")),
-        "cert_rotulo": cert_rotulo, "cert_classe": cert_classe,
-        "cert_dica": f"Válido até {_data_br(x.get('cert_validade'))}" if x.get("cert_validade") else
-                     "Nenhum certificado desta empresa (ou da matriz) na pasta de rede",
+        "proc_rotulo": proc_rotulo, "proc_classe": proc_classe, "proc_dica": DICA_PROC[x["proc_situacao"]],
         "robo_rotulo": robo_rotulo, "robo_classe": robo_classe,
         "robo_dica": f"{_data_br(x.get('robo_execucao'))} {x.get('robo_mensagem') or ''}".strip(),
         "inativa": not bool(x.get("ativa")),
@@ -202,9 +202,9 @@ def _linha(x: dict) -> dict:
 
 
 def ficha(e: dict) -> dict:
-    """Cadastro de uma empresa para o cabeçalho (código, regime, certificado, robô)."""
-    validade = e.get("cert_validade") or ""
-    rotulo, classe = ROTULO_CERT[situacao_certificado(validade or None)]
+    """Cadastro de uma empresa para o cabeçalho (código, regime, procuração, robô)."""
+    proc = situacao_procuracao(e.get("robo_situacao"))
+    rotulo, classe = ROTULO_PROC[proc]
     robo_rotulo, robo_classe = ROTULO_ROBO.get(e.get("robo_situacao") or "", ("ainda não consultada", ""))
     return {
         "cnpj": e["cnpj"], "cnpj_fmt": formatar_cnpj(e["cnpj"]),
@@ -212,8 +212,7 @@ def ficha(e: dict) -> dict:
         "fantasia": e.get("fantasia") if e.get("fantasia") and e.get("fantasia") != e.get("razao_social") else "",
         "codigo": e.get("codigo_dominio") or "", "regime": e.get("regime") or "",
         "regime_original": e.get("regime_acessorias") or "", "ativa": bool(e.get("ativa")),
-        "cert_rotulo": rotulo, "cert_classe": classe, "cert_validade": _data_br(validade),
-        "cert_filial": bool(e.get("cert_titular")) and e.get("cert_titular") != e["cnpj"],
+        "proc": proc, "proc_rotulo": rotulo, "proc_classe": classe, "proc_dica": DICA_PROC[proc],
         "robo_rotulo": robo_rotulo, "robo_classe": robo_classe,
         "robo_execucao": _data_br(e.get("robo_execucao")), "robo_mensagem": e.get("robo_mensagem") or "",
     }
@@ -260,7 +259,7 @@ def montar(dados: DadosCarteira, f: FiltrosCarteira, marca: Marca) -> dict:
     paginas = max(1, -(-total // POR_PAGINA))
     f.pagina = min(f.pagina, paginas)
     pagina = filtradas.iloc[(f.pagina - 1) * POR_PAGINA: f.pagina * POR_PAGINA]
-    pendentes = int((filtradas["cert_situacao"] != CERT_OK).sum())
+    pendentes = int((filtradas["proc_situacao"] == PROC_SEM).sum())
     com_notas = int((filtradas["notas"] > 0).sum())
     mensal = rel.mensal_carteira(dados.resumo, filtradas["cnpj"], f.competencias)
     sinc = dados.empresas["sincronizado_em"].dropna()
@@ -269,8 +268,8 @@ def montar(dados: DadosCarteira, f: FiltrosCarteira, marca: Marca) -> dict:
             {"rotulo": "Empresas na seleção", "valor": f"{total}", "dica": f"{com_notas} com notas no período"},
             {"rotulo": "Faturamento (emitidas)", "valor": brl(float(filtradas["faturamento"].sum()))},
             {"rotulo": "Serviços tomados (recebidas)", "valor": brl(float(filtradas["tomados"].sum()))},
-            {"rotulo": "Certificados com pendência", "valor": f"{pendentes}",
-             "dica": "vencidos, vencendo em 30 dias ou ausentes" if pendentes else None, "alerta": pendentes > 0},
+            {"rotulo": "Sem procuração", "valor": f"{pendentes}",
+             "dica": "o ADN recusou o certificado da Informe" if pendentes else None, "alerta": pendentes > 0},
         ],
         "grafico": painel.grafico(mensal, marca),
         "regimes": regimes, "situacoes": SITUACOES, "ordens": ORDENS, "opcoes_empresas": opcoes,
@@ -282,13 +281,13 @@ def montar(dados: DadosCarteira, f: FiltrosCarteira, marca: Marca) -> dict:
 
 def csv_carteira(dados: DadosCarteira, f: FiltrosCarteira) -> bytes:
     _, df = tabela(dados, f)
-    df = df.assign(cnpj=df["cnpj"].map(formatar_cnpj), cert_validade=df["cert_validade"].map(_data_br),
-                   ultima_emissao=df["ultima_emissao"].map(_data_br))
+    df = df.assign(cnpj=df["cnpj"].map(formatar_cnpj), ultima_emissao=df["ultima_emissao"].map(_data_br),
+                   procuracao=df["proc_situacao"].map(lambda p: ROTULO_PROC[p][0]))
     titulos = {"codigo_dominio": "Código Domínio", "cnpj": "CNPJ", "razao_social": "Razão social",
                "fantasia": "Nome fantasia", "regime": "Regime", "regime_acessorias": "Regime (Acessórias)",
                "faturamento": "Faturamento", "tomados": "Serviços tomados", "iss_retido": "ISS retido pelos clientes",
                "notas_emitidas": "Notas emitidas", "notas_recebidas": "Notas recebidas",
-               "ultima_emissao": "Última emissão", "cert_validade": "Certificado válido até",
+               "ultima_emissao": "Última emissão", "procuracao": "Procuração (e-CAC)",
                "robo_situacao": "Robô", "robo_mensagem": "Mensagem do robô"}
     df = df[list(titulos)].rename(columns=titulos)
     buf = io.StringIO()

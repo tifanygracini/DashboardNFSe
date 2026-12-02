@@ -9,7 +9,9 @@
 
 ## Autenticação
 mTLS com certificado digital A1 (.pfx + senha). Não há usuário e senha.
-O CNPJ raiz do certificado deve ser o mesmo do CNPJ consultado.
+Sem procuração, o CNPJ raiz do certificado deve ser o mesmo do CNPJ consultado. Com procuração eletrônica
+no e-CAC, o procurador (aqui, a Informe) consulta o CNPJ do outorgante com o próprio certificado; sem ela,
+o ADN recusa (403 ou `E2245`, segundo fontes não oficiais — confirmar no primeiro teste real).
 
 ## Consulta
 `GET {base}/contribuintes/DFe/{nsu}?cnpjConsulta={cnpj}`  (atenção: "contribuinte**s**")
@@ -28,7 +30,7 @@ Campos usados pelo robô:
 | Código | Significado |
 |---|---|
 | Falha de TLS | sem certificado, senha errada, certificado vencido ou A3 |
-| 403 | certificado de outro CNPJ raiz |
+| 403 ou `E2245` | certificado de outro CNPJ sem procuração eletrônica para ele (o robô marca "sem procuração") |
 | 404 sem JSON | URL errada (`/contribuinte/` sem o "s") |
 | 400 com `E2242` | certificado de pessoa física (e-CPF): consultar sem o parâmetro de CNPJ |
 | 429 | limite de chamadas: esperar e tentar de novo |

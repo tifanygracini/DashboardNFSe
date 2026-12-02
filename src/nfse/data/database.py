@@ -4,7 +4,7 @@ Usa PostgreSQL quando NFSE_DATABASE_URL está configurada; senão, o SQLite em d
 O SQL do projeto é escrito uma vez só, com "?" como marcador; a Conexao troca por "%s" no PostgreSQL.
 
 Tabelas (no PostgreSQL, dentro do esquema nfse):
-  empresas  cadastro das empresas clientes (Acessórias), certificado e estado do robô no ADN
+  empresas  cadastro das empresas clientes (Acessórias) e estado do robô no ADN
   notas     NFS-e de todas as empresas; chave primária (empresa_cnpj, chave), porque uma nota entre
             dois clientes do escritório é EMITIDA para um e RECEBIDA para o outro
 """
@@ -37,14 +37,12 @@ COLUNAS_EMPRESAS = [
     ("cnpj", "TEXT PRIMARY KEY"), ("razao_social", "TEXT"), ("fantasia", "TEXT"), ("codigo_dominio", "TEXT"),
     ("acessorias_id", "TEXT"), ("regime_acessorias", "TEXT"), ("regime", "TEXT"), ("grupo", "TEXT"),
     ("uf", "TEXT"), ("ativa", "INTEGER"),
-    ("cert_arquivo", "TEXT"), ("cert_titular", "TEXT"), ("cert_validade", "TEXT"),
     ("adn_ultimo_nsu", "INTEGER"), ("adn_ultima_consulta", "TEXT"),
     ("robo_execucao", "TEXT"), ("robo_situacao", "TEXT"), ("robo_mensagem", "TEXT"),
     ("sincronizado_em", "TEXT"),
 ]
-# certificados já abertos pelo robô: lembra de quem é cada arquivo da pasta de rede (sem guardar o conteúdo)
-COLUNAS_CERTIFICADOS = [("arquivo", "TEXT PRIMARY KEY"), ("titular", "TEXT"), ("nome", "TEXT"),
-                        ("validade", "TEXT"), ("lido_em", "TEXT")]
+# Até a versão 0.4, cada empresa tinha o próprio certificado (colunas cert_* e tabela certificados). Desde a
+# coleta por procuração (certificado único da Informe) elas não são mais usadas; bancos antigos as mantêm.
 _HOSTS_LOCAIS = {"", "localhost", "127.0.0.1", "::1"}
 
 
@@ -211,8 +209,6 @@ def preparar(con: Conexao, cnpj_legado: str | None = None):
         colunas = ", ".join(f"{n} {_tipo(con, t)}" for n, t in COLUNAS_EMPRESAS)
         con.executar(f"CREATE TABLE IF NOT EXISTS {con.empresas} ({colunas})")
         _completar_colunas(con, "empresas", COLUNAS_EMPRESAS)
-        colunas = ", ".join(f"{n} {t}" for n, t in COLUNAS_CERTIFICADOS)
-        con.executar(f"CREATE TABLE IF NOT EXISTS {con.nome('certificados')} ({colunas})")
         if cnpj_legado:  # a empresa das notas antigas precisa existir no cadastro
             con.executar(f"INSERT INTO {con.empresas} (cnpj, razao_social, ativa, regime) VALUES (?, ?, 1, ?) "
                          "ON CONFLICT (cnpj) DO NOTHING", (cnpj_legado, "", "Outros / não informado"))

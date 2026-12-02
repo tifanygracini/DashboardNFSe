@@ -7,4 +7,4 @@ plotly==7.1.0
 psycopg[binary]==3.3.8
 
 # O próprio projeto (pacote nfse).
--e .
+-e .[azure]

@@ -30,7 +30,11 @@ class AdnInstavel(AdnError):
 
 
 class AdnAcessoNegado(AdnError):
-    """HTTP 403: certificado de outro CNPJ raiz."""
+    """HTTP 403 genérico."""
+
+
+class AdnSemProcuracao(AdnAcessoNegado):
+    """O certificado da Informe não pode consultar este CNPJ: falta a procuração eletrônica (e-CAC)."""
 
 
 class AdnCertificadoPessoaFisica(AdnError):

@@ -27,8 +27,7 @@
     <div><dt>Código Domínio</dt><dd>{{ empresa.codigo or 'não informado' }}</dd></div>
     <div><dt>Regime tributário</dt><dd><span class="selo selo--regime" title="{{ empresa.regime_original }}">{{ empresa.regime or '—' }}</span>
       {% if not empresa.ativa %} <span class="selo">inativa no Acessórias</span>{% endif %}</dd></div>
-    <div><dt>Certificado A1</dt><dd><span class="selo {{ empresa.cert_classe }}">{{ empresa.cert_rotulo }}</span>
-      {% if empresa.cert_validade %}<span class="pequeno mudo"> até {{ empresa.cert_validade }}{% if empresa.cert_filial %} (da matriz){% endif %}</span>{% endif %}</dd></div>
+    <div><dt>Procuração (e-CAC)</dt><dd><span class="selo {{ empresa.proc_classe }}" title="{{ empresa.proc_dica }}">{{ empresa.proc_rotulo }}</span></dd></div>
     <div><dt>Última consulta ao ADN</dt><dd><span class="selo {{ empresa.robo_classe }}">{{ empresa.robo_rotulo }}</span>
       {% if empresa.robo_execucao %}<span class="pequeno mudo"> {{ empresa.robo_execucao }}</span>{% endif %}</dd></div>
   </dl>
@@ -39,7 +38,7 @@
 <div class="aviso aviso--info" role="status">{{ erro }}</div>
 {% elif sem_notas %}
 <div class="aviso aviso--info" role="status">Ainda não há notas desta empresa no banco.
-  {% if empresa.cert_rotulo != 'válido' and empresa.cert_rotulo != 'vence em breve' %}O robô precisa do certificado A1 dela (ou da matriz) na pasta de rede para consultar o ADN.{% endif %}</div>
+  {% if empresa.proc == 'sem' %}O ADN recusou o certificado da Informe: a empresa precisa dar procuração eletrônica à Informe no e-CAC.{% endif %}</div>
 {% else %}
 
 <form method="get" action="{{ base }}" class="cartao filtros">

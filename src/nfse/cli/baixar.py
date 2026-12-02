@@ -1,4 +1,7 @@
-"""Baixa as NFS-e do ADN de todas as empresas ativas com certificado e importa as notas novas.
+"""Baixa as NFS-e do ADN de todas as empresas ativas e importa as notas novas.
+
+Usa um certificado só, o A1 da Informe (Azure Key Vault, NFSE_KEYVAULT_URL); cada empresa precisa ter
+dado procuração eletrônica à Informe no e-CAC.
 
 Uso:
     nfse-baixar                                  # todas as empresas ativas
@@ -8,32 +11,24 @@ Uso:
 
 Antes, uma vez por dia (o scripts/rodar-robo.ps1 já faz):
     nfse-empresas sincronizar     # cadastro do Acessórias
-    nfse-empresas certificados    # certificados da pasta de rede
 """
 import argparse
 import logging
 import sys
 
-from nfse.config.cofre import CofreIndisponivel, CofreKeyring, CofreMemoria
+from nfse.config.certificado import CertificadoA1, CertificadoIndisponivel
 from nfse.config.settings import URLS_ADN, ConfigError, get_settings
 from nfse.data import ERROS_BANCO
 from nfse.domain.documentos import so_digitos
-from nfse.services.robo_service import AGUARDANDO, ERRO, OK, SEM_CERTIFICADO, RoboService
+from nfse.services.robo_service import AGUARDANDO, ERRO, OK, SEM_PROCURACAO, RoboService
 
-SIMBOLOS = {OK: "ok ", AGUARDANDO: "...", SEM_CERTIFICADO: "-- ", ERRO: "ERR"}
+SIMBOLOS = {OK: "ok ", AGUARDANDO: "...", SEM_PROCURACAO: "-- ", ERRO: "ERR"}
 
 
-def cofre_do_ambiente(cfg):
-    """Gerenciador de Credenciais; a CERT_SENHA do .env continua valendo para a empresa do CNPJ_EMPRESA."""
-    try:
-        principal = CofreKeyring()
-    except CofreIndisponivel:
-        principal = None
-    extra = {cfg.cnpj_empresa: cfg.cert_senha.revelar()} if cfg.cnpj_empresa and cfg.cert_senha else {}
-    if principal is None and not extra:
-        raise CofreIndisponivel('Falta a biblioteca keyring para ler as senhas dos certificados. '
-                                'Rode: pip install -e ".[keyring]"')
-    return CofreMemoria(extra, reserva=principal)
+def descrever(cert: CertificadoA1) -> str:
+    aviso = f"  ATENÇÃO: vence em {cert.dias_restantes} dia(s)!" if cert.vencendo else ""
+    return (f"Certificado: {cert.nome} (CNPJ {cert.titular}), válido até {cert.validade:%d/%m/%Y}, "
+            f"{cert.origem}.{aviso}")
 
 
 def main(argv=None) -> int:
@@ -50,14 +45,16 @@ def main(argv=None) -> int:
     try:
         cfg = get_settings()
         base = args.base_url or (URLS_ADN["restrita"] if args.producao_restrita else cfg.adn_base_url)
-        robo = RoboService(cfg.destino, cofre_do_ambiente(cfg), cfg.pasta_notas, base,
-                           paralelo=args.paralelo or cfg.paralelo, usar_certificado=not args.sem_certificado)
+        certificado = None if args.sem_certificado else cfg.certificado()
+        if certificado:
+            print(descrever(certificado))
+        robo = RoboService(cfg.destino, cfg.armazem(), base, certificado,
+                           paralelo=args.paralelo or cfg.paralelo)
         cnpjs = [so_digitos(c) for c in args.empresa or []] or None
         print(f"Consultando {base}...")
-        resultados = robo.executar(cnpjs, forcar=args.forcar, ao_concluir=lambda r: print(
-            f"  [{SIMBOLOS[r.situacao]}] {r.cnpj} {r.nome[:45]:<45} "
-            f"{r.novos:>4} novos, {r.importadas:>4} importadas  {r.mensagem}"))
-    except (ConfigError, CofreIndisponivel) as e:
+        from nfse.cli.robo import linha_empresa
+        resultados = robo.executar(cnpjs, forcar=args.forcar, ao_concluir=lambda r: print(linha_empresa(r)))
+    except (ConfigError, CertificadoIndisponivel) as e:
         print(f"ERRO: {e}")
         return 1
     except ERROS_BANCO as e:
@@ -69,7 +66,7 @@ def main(argv=None) -> int:
         return 1
     contagem = {s: sum(1 for r in resultados if r.situacao == s) for s in SIMBOLOS}
     print(f"\nResumo: {len(resultados)} empresa(s) —{contagem[OK]} ok, {contagem[AGUARDANDO]} aguardando a regra de "
-          f"1 hora, {contagem[SEM_CERTIFICADO]} sem certificado, {contagem[ERRO]} com erro. "
+          f"1 hora, {contagem[SEM_PROCURACAO]} sem procuração, {contagem[ERRO]} com erro. "
           f"{sum(r.novos for r in resultados)} XMLs novos, {sum(r.importadas for r in resultados)} notas importadas.")
     return 2 if contagem[ERRO] else 0
 

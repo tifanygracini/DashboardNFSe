@@ -1,4 +1,4 @@
-"""Empresas clientes do escritório e regras de cadastro (regime tributário, raiz do CNPJ, certificado).
+"""Empresas clientes do escritório e regras de cadastro (regime tributário, raiz do CNPJ, procuração).
 
 Sem I/O: o cadastro vem do Acessórias (clients.acessorias) e é gravado pelo data.empresas_repository.
 """
@@ -7,7 +7,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import date
 
 from .documentos import so_digitos
 
@@ -20,13 +19,10 @@ IMUNE = "Imunes e isentas"
 OUTROS = "Outros / não informado"
 REGIMES = (SIMPLES, MEI, PRESUMIDO, REAL, IMUNE, OUTROS)
 
-DIAS_ALERTA_CERTIFICADO = 30
-
-# situação do certificado (calculada, não gravada)
-CERT_OK = "ok"
-CERT_VENCENDO = "vencendo"
-CERT_VENCIDO = "vencido"
-CERT_AUSENTE = "ausente"
+# situação da procuração eletrônica (e-CAC) da empresa para a Informe, deduzida da última consulta ao ADN
+PROC_OK = "ok"
+PROC_SEM = "sem"
+PROC_NAO_VERIFICADA = "nao_verificada"
 
 
 def _sem_acento(s: str) -> str:
@@ -58,19 +54,14 @@ def raiz(cnpj: str) -> str:
     return so_digitos(cnpj)[:8]
 
 
-def situacao_certificado(validade: str | None, hoje: date | None = None) -> str:
-    if not validade or not isinstance(validade, str):
-        return CERT_AUSENTE
-    hoje = hoje or date.today()
-    try:
-        venc = date.fromisoformat(validade[:10])
-    except ValueError:
-        return CERT_AUSENTE
-    if venc < hoje:
-        return CERT_VENCIDO
-    if (venc - hoje).days <= DIAS_ALERTA_CERTIFICADO:
-        return CERT_VENCENDO
-    return CERT_OK
+def situacao_procuracao(robo_situacao: str | None) -> str:
+    """O ADN só responde (ou aplica a regra de 1 hora) quando a procuração existe; 'sem_procuracao' é a recusa.
+    Outros erros (rede, ADN fora do ar) não dizem nada sobre a procuração."""
+    if robo_situacao in ("ok", "aguardando"):
+        return PROC_OK
+    if robo_situacao == "sem_procuracao":
+        return PROC_SEM
+    return PROC_NAO_VERIFICADA
 
 
 @dataclass(frozen=True)
@@ -85,10 +76,9 @@ class Empresa:
     grupo: str = ""
     uf: str = ""
     ativa: bool = True
-    cert_arquivo: str = ""          # caminho do .pfx na pasta de rede
-    cert_titular: str = ""          # CNPJ que consta no certificado (a matriz, quando a empresa é filial)
-    cert_validade: str = ""         # AAAA-MM-DD
+    robo_situacao: str = ""         # última consulta ao ADN: ok, aguardando, sem_procuracao, erro
+    robo_mensagem: str = ""
 
     @property
-    def situacao_certificado(self) -> str:
-        return situacao_certificado(self.cert_validade)
+    def situacao_procuracao(self) -> str:
+        return situacao_procuracao(self.robo_situacao)

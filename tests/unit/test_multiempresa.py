@@ -1,7 +1,6 @@
 """Cadastro de empresas, migração do banco de uma empresa só e sincronização com o Acessórias."""
 import json
 import sqlite3
-from datetime import date
 
 import pytest
 
@@ -29,12 +28,11 @@ def test_regime_normalizado(texto, categoria):
     assert emp.normalizar_regime(texto) == categoria
 
 
-def test_situacao_do_certificado():
-    hoje = date(2026, 11, 18)
-    assert emp.situacao_certificado("", hoje) == emp.CERT_AUSENTE
-    assert emp.situacao_certificado("2026-11-17", hoje) == emp.CERT_VENCIDO
-    assert emp.situacao_certificado("2026-12-10", hoje) == emp.CERT_VENCENDO
-    assert emp.situacao_certificado("2027-06-01", hoje) == emp.CERT_OK
+def test_situacao_da_procuracao():
+    assert emp.situacao_procuracao("ok") == emp.situacao_procuracao("aguardando") == emp.PROC_OK
+    assert emp.situacao_procuracao("sem_procuracao") == emp.PROC_SEM
+    for outra in ("erro", "", None):  # erro de rede ou nunca consultada não dizem nada sobre a procuração
+        assert emp.situacao_procuracao(outra) == emp.PROC_NAO_VERIFICADA
     assert emp.raiz("12.345.678/0002-00") == "12345678"
 
 

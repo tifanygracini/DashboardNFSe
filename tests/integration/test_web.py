@@ -36,8 +36,9 @@ def settings(tmp_path, pasta_xml, monkeypatch):
     cadastrar(destino, OUTRA, "OUTRA COMERCIO LTDA", "Simples Nacional", codigo="42")
     cadastrar(destino, MEI, "JOÃO DA SILVA", "MEI", codigo="7")
     with conectar(destino) as con:
-        EmpresasRepository(con).definir_certificado(CNPJ_EXEMPLO, "S:/cert/x.pfx", CNPJ_EXEMPLO, "2099-01-01")
-        EmpresasRepository(con).registrar_execucao(OUTRA, "erro", "Acesso negado (403)")
+        EmpresasRepository(con).registrar_execucao(CNPJ_EXEMPLO, "ok")
+        EmpresasRepository(con).registrar_execucao(OUTRA, "erro", "O ADN está instável (HTTP 503)")
+        EmpresasRepository(con).registrar_execucao(MEI, "sem_procuracao", "Acesso negado (403): sem procuração")
     env = tmp_path / ".env"
     env.write_text(f"NFSE_BANCO={banco}\n", encoding="utf-8")
     for k in LIMPAR:
@@ -122,9 +123,9 @@ def test_carteira_lista_todas_as_empresas(settings):
     assert na_tela[0] == CNPJ_EXEMPLO and set(na_tela) == {CNPJ_EXEMPLO, OUTRA, MEI}  # maior faturamento primeiro
     rotulos = re.findall(r'class="metrica__rotulo">([^<]+)<', r.text)
     assert rotulos == ["Empresas na seleção", "Faturamento (emitidas)", "Serviços tomados (recebidas)",
-                       "Certificados com pendência"]
+                       "Sem procuração"]
     valores = re.findall(r'class="metrica__valor">([^<]+)<', r.text)
-    assert valores[0] == "3" and valores[3] == "2"  # duas sem certificado
+    assert valores[0] == "3" and valores[3] == "1"  # o MEI não deu procuração
     assert "Simples Nacional" in r.text and "Lucro Presumido" in r.text and 'id="dados-grafico"' in r.text
     assert "Exportar lista" not in r.text
     assert "'unsafe-inline'" in r.headers["content-security-policy"]
@@ -142,7 +143,7 @@ def test_carteira_lista_todas_as_empresas(settings):
     ("busca=joao", {MEI}),                           # acento não importa
     ("situacao=com_notas", {CNPJ_EXEMPLO}),
     ("situacao=sem_notas", {OUTRA, MEI}),
-    ("situacao=cert_pendente", {OUTRA, MEI}),
+    ("situacao=sem_procuracao", {MEI}),
     ("situacao=erro_robo", {OUTRA}),
     ("busca=nada-com-isso", set()),
 ])
@@ -184,7 +185,7 @@ def test_painel_da_empresa_mostra_totais_e_rankings(settings):
 def test_empresa_sem_notas_e_com_erro_do_robo(settings):
     r = montar(settings, CONSULTA).get(f"/empresa/{OUTRA}")
     assert r.status_code == 200
-    assert "Ainda não há notas desta empresa" in r.text and "Acesso negado (403)" in r.text
+    assert "Ainda não há notas desta empresa" in r.text and "O ADN está instável (HTTP 503)" in r.text
 
 
 def test_filtros_da_empresa(settings):

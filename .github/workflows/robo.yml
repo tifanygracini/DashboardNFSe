@@ -1,0 +1,54 @@
+name: robo
+
+# Robô de NFS-e na nuvem: testa, constrói a imagem no Azure Container Registry e atualiza o job agendado
+# do Azure Container Apps. A infraestrutura (registro, job, identidade, alerta) é criada uma vez pelo
+# infra/implantar-robo.ps1; aqui só a imagem muda.
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "tests/**", "pyproject.toml", "Dockerfile", ".dockerignore", ".github/workflows/robo.yml"]
+  pull_request:
+    paths: ["src/**", "tests/**", "pyproject.toml", "Dockerfile", ".github/workflows/robo.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # login no Azure por OIDC
+
+env:
+  ACR: acrinformenfse                 # mesmo nome usado no infra/implantar-robo.ps1
+  GRUPO: portal-informe-producao
+  JOB: nfse-robo
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,azure]"
+      # o test_web precisa do informe-auth (repositório do Portal) e já roda no workflow "web"
+      - run: pytest -q --ignore=tests/integration/test_web.py
+
+  deploy:
+    needs: testes
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: producao
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Construir a imagem no Azure Container Registry
+        run: az acr build --registry "$ACR" --image "nfse-robo:${GITHUB_SHA}" --image nfse-robo:latest .
+      - name: Atualizar o job
+        run: |
+          az config set extension.use_dynamic_install=yes_without_prompt
+          az containerapp job update --name "$JOB" --resource-group "$GRUPO" \
+            --image "$ACR.azurecr.io/nfse-robo:${GITHUB_SHA}" --output none

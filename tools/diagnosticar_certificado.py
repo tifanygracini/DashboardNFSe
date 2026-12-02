@@ -1,11 +1,11 @@
-"""Diagnóstico do certificado A1 (.pfx) usado pelo robô.
+"""Diagnóstico do certificado A1 (.pfx) da Informe, antes de importá-lo no Azure Key Vault.
 
 A senha é pedida na tela e NÃO é mostrada, gravada nem enviada para lugar nenhum.
 O script só lê o arquivo e diz o que encontrou.
 
 Uso (na raiz do projeto, com o .venv ativo):
     python tools/diagnosticar_certificado.py                      # usa CERT_PFX do .env
-    python tools/diagnosticar_certificado.py "S:\\pasta\\arquivo.pfx"
+    python tools/diagnosticar_certificado.py "C:\\pasta\\informe.pfx"
 """
 import argparse
 import base64
@@ -153,20 +153,8 @@ def origem_da_senha(digitada: str, env: dict):
                 aviso("se a senha tem #, $, aspas, \\ ou espaço, escreva entre aspas simples: "
                       "CERT_SENHA='sua senha'")
         return
-    try:
-        import keyring
-        guardada = keyring.get_password("nfse-dashboard", "".join(c for c in env.get("CNPJ_EMPRESA", "") if c.isdigit()))
-    except Exception:
-        guardada = None
-    if guardada:
-        info("CERT_SENHA vazia, mas há senha no Gerenciador de Credenciais: o robô usa ESSA.")
-        if guardada == digitada:
-            ok("a senha guardada é igual à digitada.")
-        else:
-            falha("a senha guardada no Gerenciador de Credenciais é DIFERENTE da digitada. "
-                  "Atualize com: keyring set nfse-dashboard <CNPJ>")
-    else:
-        info("CERT_SENHA vazia e nada no Gerenciador de Credenciais: o robô pergunta a senha na tela.")
+    info("CERT_SENHA vazia. Em produção o certificado vem do Key Vault, sem senha (docs/procuracao.md); "
+         "para testar com o arquivo, preencha CERT_SENHA.")
 
 
 def abrir(dados: bytes, senha: str) -> bool:

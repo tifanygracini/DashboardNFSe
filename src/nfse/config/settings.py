@@ -7,15 +7,14 @@ Caminhos relativos são resolvidos a partir da raiz do projeto, não da pasta de
 """
 from __future__ import annotations
 
-import getpass
 import os
-import sys
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 from dotenv import dotenv_values
 
+from nfse.config.certificado import NOME_PADRAO_KEYVAULT
 from nfse.config.secret import Segredo
 from nfse.domain.documentos import cnpj_valido, so_digitos
 
@@ -30,13 +29,12 @@ def _raiz_projeto() -> Path:
 
 RAIZ_PROJETO = _raiz_projeto()
 CHAVES = ("CNPJ_EMPRESA", "CERT_PFX", "CERT_SENHA", "PASTA_NOTAS", "NFSE_BANCO", "NFSE_ESTADO", "ADN_AMBIENTE",
-          "NFSE_DATABASE_URL", "CERT_PASTA", "ACESSORIAS_API_URL", "ACESSORIAS_API_TOKEN", "ACESSORIAS_CAMPO_DOMINIO",
+          "NFSE_DATABASE_URL", "NFSE_KEYVAULT_URL", "NFSE_CERT_KEYVAULT", "NFSE_BLOB_URL", "NFSE_BLOB_CONTAINER", "ACESSORIAS_API_URL", "ACESSORIAS_API_TOKEN", "ACESSORIAS_CAMPO_DOMINIO",
           "NFSE_PARALELO")
 URLS_ADN = {
     "producao": "https://adn.nfse.gov.br",
     "restrita": "https://adn.producaorestrita.nfse.gov.br",
 }
-SERVICO_KEYRING = "nfse-dashboard"
 
 
 class ConfigError(Exception):
@@ -53,14 +51,17 @@ def _caminho(valor: str | None, padrao: str) -> Path:
 @dataclass(frozen=True)
 class Settings:
     cnpj_empresa: str               # opcional desde a versão multiempresa: dono das notas antigas (migração)
-    pasta_notas: Path               # XMLs em <pasta>/<cnpj>/AAAA-MM/
+    pasta_notas: Path               # XMLs em <pasta>/<cnpj>/AAAA-MM/ (quando não há Blob Storage)
     banco: Path
     arquivo_estado: Path            # estado do robô da versão de uma empresa só (lido só na migração)
     adn_ambiente: str
-    cert_pfx: Path | None = None
+    cert_pfx: Path | None = None    # certificado da Informe em arquivo: só para testes (produção: Key Vault)
     cert_senha: Segredo | None = field(default=None, repr=False)
     database_url: Segredo | None = field(default=None, repr=False)  # PostgreSQL; vazio = SQLite em `banco`
-    cert_pasta: Path | None = None  # pasta de rede com os certificados A1 (.pfx/.p12) das empresas
+    keyvault_url: str = ""          # Azure Key Vault com o certificado A1 da Informe (procuração dos clientes)
+    cert_keyvault: str = NOME_PADRAO_KEYVAULT  # nome do certificado no Key Vault
+    blob_url: str = ""              # conta do Azure Blob Storage dos XMLs (robô na nuvem); vazio = pasta_notas
+    blob_conteiner: str = "nfse-xml"
     acessorias_api_url: str = "https://api.acessorias.com"
     acessorias_api_token: Segredo | None = field(default=None, repr=False)
     acessorias_campo_dominio: str = ""  # campo do Acessórias com o código da empresa no Domínio
@@ -75,42 +76,15 @@ class Settings:
         from nfse.data.database import DestinoBanco
         return DestinoBanco(self.banco, self.database_url, self.cnpj_empresa or None)
 
-    def credenciais_certificado(self, interativo: bool | None = None) -> tuple[Path, Segredo]:
-        """Devolve (pfx, senha) só quando o robô precisa falar com o ADN.
+    def armazem(self):
+        """CNPJ -> armazém dos XMLs da empresa (Blob Storage se NFSE_BLOB_URL estiver configurada)."""
+        from nfse.data.xml_storage import fabrica_armazem
+        return fabrica_armazem(self.pasta_notas, self.blob_url, self.blob_conteiner)
 
-        Senha: .env/ambiente -> Gerenciador de Credenciais do Windows (keyring, se instalado)
-        -> pergunta na tela. Sem terminal (tarefa agendada) falha na hora em vez de travar.
-        """
-        if self.cert_pfx is None:
-            raise ConfigError("CERT_PFX não está configurado (.env).")
-        if not self.cert_pfx.is_file():
-            raise ConfigError(f"Arquivo do certificado não encontrado: {self.cert_pfx}")
-        if self.cert_pfx.suffix.lower() not in (".pfx", ".p12"):
-            raise ConfigError("CERT_PFX deve apontar para um arquivo .pfx ou .p12.")
-
-        if self.cert_senha:
-            return self.cert_pfx, self.cert_senha
-        senha = _senha_keyring(self.cnpj_empresa)
-        if senha:
-            return self.cert_pfx, senha
-        if interativo is None:
-            interativo = sys.stdin is not None and sys.stdin.isatty()
-        if not interativo:
-            raise ConfigError("Senha do certificado indisponível: preencha CERT_SENHA ou guarde-a com "
-                              f"'keyring set {SERVICO_KEYRING} {self.cnpj_empresa}'.")
-        return self.cert_pfx, Segredo(getpass.getpass("Senha do certificado A1 (não aparece na tela): "))
-
-
-def _senha_keyring(cnpj: str) -> Segredo | None:
-    try:
-        import keyring
-    except ImportError:
-        return None
-    try:
-        valor = keyring.get_password(SERVICO_KEYRING, cnpj)
-    except Exception:  # backend indisponível não deve derrubar o robô
-        return None
-    return Segredo(valor) if valor else None
+    def certificado(self):
+        """Certificado A1 da Informe (Key Vault ou arquivo), aberto e conferido. Só o robô usa."""
+        from nfse.config import certificado
+        return certificado.carregar(self.keyvault_url, self.cert_keyvault, self.cert_pfx, self.cert_senha)
 
 
 # ---------------------------------------------------------------- carga
@@ -138,7 +112,12 @@ def carregar(arquivo_env: Path | str | None = None) -> Settings:
 
     pfx = (v.get("CERT_PFX") or "").strip().strip('"')
     senha = v.get("CERT_SENHA") or ""
-    pasta_cert = (v.get("CERT_PASTA") or "").strip().strip('"')
+    blob = (v.get("NFSE_BLOB_URL") or "").strip().strip('"').rstrip("/")
+    if blob and not blob.startswith("https://"):
+        raise ConfigError("NFSE_BLOB_URL deve ser o endereço da conta, ex.: https://stinformearquivos.blob.core.windows.net")
+    keyvault = (v.get("NFSE_KEYVAULT_URL") or "").strip().strip('"').rstrip("/")
+    if keyvault and not keyvault.startswith("https://"):
+        raise ConfigError("NFSE_KEYVAULT_URL deve ser o endereço do cofre, ex.: https://kv-informe.vault.azure.net")
     token = (v.get("ACESSORIAS_API_TOKEN") or "").strip()
     try:
         paralelo = max(1, min(16, int(v.get("NFSE_PARALELO") or 4)))
@@ -154,7 +133,10 @@ def carregar(arquivo_env: Path | str | None = None) -> Settings:
         cert_pfx=_caminho(pfx, pfx) if pfx else None,
         cert_senha=Segredo(senha) if senha else None,
         database_url=Segredo(url) if url else None,
-        cert_pasta=_caminho(pasta_cert, pasta_cert) if pasta_cert else None,
+        keyvault_url=keyvault,
+        blob_url=blob,
+        blob_conteiner=(v.get("NFSE_BLOB_CONTAINER") or "").strip() or "nfse-xml",
+        cert_keyvault=(v.get("NFSE_CERT_KEYVAULT") or "").strip() or NOME_PADRAO_KEYVAULT,
         acessorias_api_url=(v.get("ACESSORIAS_API_URL") or "https://api.acessorias.com").strip().rstrip("/"),
         acessorias_api_token=Segredo(token) if token else None,
         acessorias_campo_dominio=(v.get("ACESSORIAS_CAMPO_DOMINIO") or "").strip(),

@@ -1,9 +1,12 @@
-# Deploy: banco PostgreSQL + robô no escritório + painel web no Azure
+# Deploy: banco PostgreSQL + robô e painel web no Azure
+
+> Desde a versão 0.6 o robô roda num job agendado do Azure Container Apps, e não mais no computador do
+> escritório: veja `docs/robo-nuvem.md`. O desenho abaixo mostra a versão antiga do robô; banco e painel não mudaram.
 
 ```
 [computador do escritório]                 [nuvem]
  tarefa agendada 08:00                      PostgreSQL (Supabase, região São Paulo)
- nfse-baixar ──► ADN (com o certificado)       ▲  usuário nfse_robo (grava)
+ nfse-baixar ──► ADN (cert. da Informe)        ▲  usuário nfse_robo (grava)
      │                                         │
      └─► nfse-importar ────────────────────────┘
                                                │  usuário nfse_leitura (só lê)
@@ -11,8 +14,9 @@
                                      Painel web (Azure App Service, login do Portal Informe)
 ```
 
-O certificado A1 e os XMLs **nunca saem do escritório**. Na nuvem ficam só os dados das notas,
-e o painel usa um usuário que não consegue alterar nada.
+Os XMLs **não saem do escritório**. O certificado A1 da Informe fica no Azure Key Vault e é lido pelo robô
+a cada execução, só na memória (veja `docs/procuracao.md`). No banco ficam só os dados das notas, e o painel
+usa um usuário que não consegue alterar nada.
 
 ---
 
