@@ -67,8 +67,7 @@
     <div><dt>Código Domínio</dt><dd>{{ u.ficha.codigo or 'não informado' }}</dd></div>
     <div><dt>Regime tributário</dt><dd><span class="selo selo--regime" title="{{ u.ficha.regime_original }}">{{ u.ficha.regime or '—' }}</span>
       {% if not u.ficha.ativa %} <span class="selo">inativa no Acessórias</span>{% endif %}</dd></div>
-    <div><dt>Certificado A1</dt><dd><span class="selo {{ u.ficha.cert_classe }}">{{ u.ficha.cert_rotulo }}</span>
-      {% if u.ficha.cert_validade %}<span class="pequeno mudo"> até {{ u.ficha.cert_validade }}{% if u.ficha.cert_filial %} (da matriz){% endif %}</span>{% endif %}</dd></div>
+    <div><dt>Procuração (e-CAC)</dt><dd><span class="selo {{ u.ficha.proc_classe }}" title="{{ u.ficha.proc_dica }}">{{ u.ficha.proc_rotulo }}</span></dd></div>
     <div><dt>Última consulta ao ADN</dt><dd><span class="selo {{ u.ficha.robo_classe }}">{{ u.ficha.robo_rotulo }}</span>
       {% if u.ficha.robo_execucao %}<span class="pequeno mudo"> {{ u.ficha.robo_execucao }}</span>{% endif %}</dd></div>
   </dl>
@@ -104,7 +103,7 @@
     <thead><tr>
       <th>Domínio</th><th>Empresa</th><th>Regime</th>
       <th class="num">Faturamento</th><th class="num">Tomados</th><th class="num">Notas</th>
-      <th>Última nota</th><th>Certificado</th><th>Robô</th></tr></thead>
+      <th>Última nota</th><th>Procuração</th><th>Robô</th></tr></thead>
     <tbody>
     {% for e in linhas %}
       <tr class="{{ 'inativa' if e.inativa }}">
@@ -117,7 +116,7 @@
         <td><span class="selo selo--regime" title="{{ e.regime_original }}">{{ e.regime or '—' }}</span></td>
         <td class="num">{{ e.faturamento }}</td><td class="num">{{ e.tomados }}</td><td class="num">{{ e.notas }}</td>
         <td>{{ e.ultima or '—' }}</td>
-        <td><span class="selo {{ e.cert_classe }}" title="{{ e.cert_dica }}">{{ e.cert_rotulo }}</span></td>
+        <td><span class="selo {{ e.proc_classe }}" title="{{ e.proc_dica }}">{{ e.proc_rotulo }}</span></td>
         <td><span class="selo {{ e.robo_classe }}" title="{{ e.robo_dica }}">{{ e.robo_rotulo }}</span></td>
       </tr>
     {% else %}

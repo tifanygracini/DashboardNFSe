@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 TAMANHO_LOTE = 50
 DOCUMENTOS = []
+SEM_PROCURACAO: set[str] = set()  # CNPJs que "não deram procuração" à Informe: o ADN responde 403 (E2245)
 
 
 def local(tag):
@@ -65,6 +66,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             print("   -> 404 (caminho desconhecido; o certo é /contribuintes/DFe/{nsu})")
             return
+        if cnpj in SEM_PROCURACAO:
+            print("   -> 403 sem procuração")
+            self.responder(403, {"StatusProcessamento": "REJEICAO", "LoteDFe": [], "Alertas": [], "Erros": [
+                {"Codigo": "E2245", "Descricao": "Não há procuração para o CNPJ consultado."}]})
+            return
         nsu = int(m.group(1))
         lote = [d for d in DOCUMENTOS if d["NSU"] > nsu][:TAMANHO_LOTE]
         agora = datetime.now().isoformat(timespec="seconds")
@@ -86,7 +92,9 @@ if __name__ == "__main__":
     ap.add_argument("--xmls", required=True, help="pasta com os XMLs de exemplo")
     ap.add_argument("--port", type=int, default=8787)
     ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--sem-procuracao", action="append", default=[], help="CNPJ que recebe 403 (pode repetir)")
     a = ap.parse_args()
+    SEM_PROCURACAO.update(a.sem_procuracao)
     total = carregar(a.xmls)
     print(f"Simulador do ADN com {total} documentos em http://{a.host}:{a.port}  (Ctrl+C para parar)")
     HTTPServer((a.host, a.port), Handler).serve_forever()

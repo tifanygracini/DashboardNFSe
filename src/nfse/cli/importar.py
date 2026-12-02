@@ -1,14 +1,14 @@
-"""Lê os XMLs da pasta de cada empresa (<PASTA_NOTAS>/<cnpj>/) e grava no banco.
+"""Lê os XMLs de cada empresa (<PASTA_NOTAS>/<cnpj>/ ou o Blob Storage, se NFSE_BLOB_URL) e grava no banco.
 
 Uso:
-    nfse-importar                          # todas as empresas que têm pasta de XMLs
+    nfse-importar                          # todas as empresas (com pasta de XMLs, ou do cadastro no Blob)
     nfse-importar --empresa 12345678000190
 """
 import argparse
 import sys
 
 from nfse.config.settings import ConfigError, Settings, get_settings
-from nfse.data import ERROS_BANCO, XmlStorage
+from nfse.data import ERROS_BANCO, EmpresasRepository, conectar
 from nfse.domain.documentos import cnpj_valido, so_digitos
 from nfse.services.import_service import ImportService
 
@@ -16,7 +16,10 @@ from nfse.services.import_service import ImportService
 def executar(cfg: Settings, cnpjs: list[str] | None = None) -> int:
     destino = cfg.destino
     print(f"Banco de notas: {destino.descricao()}")
-    if not cnpjs:
+    if not cnpjs and cfg.blob_url:
+        with conectar(destino) as con:
+            cnpjs = sorted(EmpresasRepository(con).cnpjs())
+    elif not cnpjs:
         pastas = sorted(cfg.pasta_notas.iterdir()) if cfg.pasta_notas.is_dir() else []
         cnpjs = [p.name for p in pastas if p.is_dir() and cnpj_valido(p.name)]
     if not cnpjs:
@@ -24,9 +27,10 @@ def executar(cfg: Settings, cnpjs: list[str] | None = None) -> int:
               "nfse-empresas migrar).")
         return 1
     codigo = 0
+    armazem = cfg.armazem()
     for cnpj in cnpjs:
         try:
-            res = ImportService(XmlStorage(cfg.pasta_notas / cnpj), destino, cnpj).importar()
+            res = ImportService(armazem(cnpj), destino, cnpj).importar()
         except OSError as e:
             print(f"{cnpj}: ERRO ao ler a pasta de notas: {e}")
             codigo = 1

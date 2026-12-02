@@ -8,7 +8,8 @@ CNPJ = "11222333000181"  # CNPJ fictício com DV válido
 
 @pytest.fixture(autouse=True)
 def limpar_ambiente(monkeypatch):
-    for k in ("CNPJ_EMPRESA", "CERT_PFX", "CERT_SENHA", "PASTA_NOTAS", "NFSE_BANCO", "NFSE_ESTADO", "ADN_AMBIENTE"):
+    for k in ("CNPJ_EMPRESA", "CERT_PFX", "CERT_SENHA", "PASTA_NOTAS", "NFSE_BANCO", "NFSE_ESTADO", "ADN_AMBIENTE",
+              "NFSE_KEYVAULT_URL", "NFSE_CERT_KEYVAULT"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -49,12 +50,19 @@ def test_nao_altera_os_environ(tmp_path):
     assert "CERT_SENHA" not in os.environ
 
 
-def test_sem_terminal_falha_em_vez_de_travar(tmp_path):
-    pfx = tmp_path / "cert.pfx"
-    pfx.write_bytes(b"")
-    s = carregar(env(tmp_path, f"CNPJ_EMPRESA={CNPJ}\nCERT_PFX={pfx}\n"))
-    with pytest.raises(ConfigError, match="CERT_SENHA"):
-        s.credenciais_certificado(interativo=False)
+def test_key_vault(tmp_path):
+    s = carregar(env(tmp_path, "NFSE_KEYVAULT_URL=https://kv-informe.vault.azure.net/\n"))
+    assert s.keyvault_url == "https://kv-informe.vault.azure.net" and s.cert_keyvault == "certificado-informe"
+    s = carregar(env(tmp_path, "NFSE_KEYVAULT_URL=https://kv.vault.azure.net\nNFSE_CERT_KEYVAULT=outro\n"))
+    assert s.cert_keyvault == "outro"
+    with pytest.raises(ConfigError, match="NFSE_KEYVAULT_URL"):
+        carregar(env(tmp_path, "NFSE_KEYVAULT_URL=kv-informe\n"))
+
+
+def test_sem_certificado_configurado(tmp_path):
+    from nfse.config.certificado import CertificadoIndisponivel
+    with pytest.raises(CertificadoIndisponivel, match="NFSE_KEYVAULT_URL"):
+        carregar(env(tmp_path, "")).certificado()
 
 
 def test_segredo_nao_serializa():

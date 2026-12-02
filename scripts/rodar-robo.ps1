@@ -1,9 +1,11 @@
-﻿# Executa o robô de todas as empresas e grava tudo que ele escreve em logs\robo-AAAA-MM-DD.log:
+﻿# ALTERNATIVA LOCAL. Em produção o robô roda no job da nuvem (docs/robo-nuvem.md); este script é só para
+# quem precisar rodá-lo num computador.
+#
+# Executa o robô de todas as empresas e grava tudo que ele escreve em logs\robo-AAAA-MM-DD.log:
 #   1. nfse-empresas sincronizar   cadastro das empresas ativas do Acessórias
-#   2. nfse-empresas certificados  certificados A1 da pasta de rede (CERT_PASTA)
-#   3. nfse-baixar                 ADN de cada empresa com certificado + importação das notas novas
-# Se 1 ou 2 falharem (Acessórias fora do ar, unidade de rede desconectada), o 3 roda com o cadastro que
-# já está no banco; o erro fica no log.
+#   2. nfse-baixar                 ADN de cada empresa, com o certificado da Informe (Key Vault) e a procuração
+#                                  de cada cliente + importação das notas novas
+# Se 1 falhar (Acessórias fora do ar), o 2 roda com o cadastro que já está no banco; o erro fica no log.
 #
 # É este arquivo que a Tarefa Agendada chama. Também pode ser rodado à mão para testar:
 #   powershell -ExecutionPolicy Bypass -File scripts\rodar-robo.ps1
@@ -23,7 +25,7 @@ function Escrever($texto) { Add-Content -Path $log -Value $texto -Encoding UTF8 
 
 Escrever ("==== início {0:yyyy-MM-dd HH:mm:ss} ({1})" -f (Get-Date), $env:USERNAME)
 if (-not $scripts) {
-    Escrever "ERRO: não achei venv\Scripts\nfse-baixar.exe. Rode: venv\Scripts\python -m pip install -e `".[keyring]`""
+    Escrever "ERRO: não achei venv\Scripts\nfse-baixar.exe. Rode: venv\Scripts\python -m pip install -e `".[azure]`""
     exit 2
 }
 
@@ -38,7 +40,6 @@ function Rodar([string]$exe, [string]$argumentos = "") {
 }
 
 Rodar "nfse-empresas.exe" "sincronizar" | Out-Null
-Rodar "nfse-empresas.exe" "certificados" | Out-Null
 $codigo = Rodar "nfse-baixar.exe"
 Escrever ("==== fim {0:yyyy-MM-dd HH:mm:ss}, código de saída {1}" -f (Get-Date), $codigo)
 

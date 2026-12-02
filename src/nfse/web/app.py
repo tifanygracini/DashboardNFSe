@@ -113,7 +113,7 @@ def criar_app(settings: Settings | None = None, identidade: Identidade | None = 
         dados, erro = ler(cache_carteira.obter)
         if not erro and dados.empresas.empty:
             erro = ("Nenhuma empresa cadastrada ainda. No computador do robô, rode: nfse-empresas sincronizar "
-                    "(cadastro do Acessórias) e nfse-empresas certificados.")
+                    "(cadastro do Acessórias) e nfse-baixar.")
         if erro:
             ctx["erro"] = erro
         else:

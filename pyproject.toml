@@ -1,6 +1,6 @@
 [project]
 name = "nfse-dashboard"
-version = "0.4.0"
+version = "0.6.0"
 description = "Robô do ADN (NFS-e nacional) para todas as empresas do escritório + importador PostgreSQL + painel web"
 requires-python = ">=3.11"
 dependencies = [
@@ -10,11 +10,12 @@ dependencies = [
     "pandas>=2.2",
     "plotly>=5.20",
     "psycopg[binary]>=3.2",
-    "cryptography>=42",   # lê CNPJ e validade dos certificados A1
+    "cryptography>=42",   # lê CNPJ e validade do certificado A1 da Informe
 ]
 
 [project.optional-dependencies]
-keyring = ["keyring>=25"]
+# robô na nuvem: certificado A1 da Informe no Key Vault e XMLs no Blob Storage
+azure = ["azure-identity>=1.17", "azure-keyvault-secrets>=4.8", "azure-storage-blob>=12.19"]
 dev = ["pytest>=8", "httpx2>=2.16"]  # httpx2: exigido pelo TestClient do Starlette
 # interface web (FastAPI) com o login do Portal Informe; informe-auth vem do repositório informe-portal
 web = ["informe-auth", "uvicorn[standard]>=0.30"]
@@ -23,6 +24,7 @@ web = ["informe-auth", "uvicorn[standard]>=0.30"]
 nfse-baixar = "nfse.cli.baixar:main"
 nfse-importar = "nfse.cli.importar:main"
 nfse-empresas = "nfse.cli.empresas:main"
+nfse-robo = "nfse.cli.robo:main"
 
 [build-system]
 requires = ["setuptools>=69"]

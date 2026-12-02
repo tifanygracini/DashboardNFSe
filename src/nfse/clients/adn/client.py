@@ -1,23 +1,30 @@
-"""Cliente HTTP do ADN: só transporte (mTLS, tentativas, tradução de erros). Não grava nada."""
+"""Cliente HTTP do ADN: só transporte (mTLS, tentativas, tradução de erros). Não grava nada.
+
+O mTLS usa o certificado A1 da Informe; `cnpjConsulta` é o CNPJ do cliente, que deu procuração
+eletrônica no e-CAC à Informe. Sem procuração, o ADN recusa (403 ou erro E2245).
+"""
 from __future__ import annotations
 
 import logging
 import time
-from pathlib import Path
-from typing import Callable, NoReturn
+from typing import TYPE_CHECKING, Callable, NoReturn
 
 import requests
-
-from nfse.config.settings import Segredo
 
 from . import errors
 from .schemas import STATUS_FILA_VAZIA, DocumentoDFe, RespostaDFe
 
+if TYPE_CHECKING:
+    from nfse.config.certificado import CertificadoA1
+
 log = logging.getLogger(__name__)
+CODIGOS_SEM_PROCURACAO = ("E2245",)
+MSG_SEM_PROCURACAO = ("a empresa não deu procuração eletrônica no e-CAC ao CNPJ da Informe para a NFS-e, ou a "
+                      "procuração venceu. Peça ao cliente para cadastrar (ou renovar) a procuração.")
 
 
 class AdnClient:
-    def __init__(self, base_url: str, cnpj: str, certificado: tuple[Path, Segredo] | None = None,
+    def __init__(self, base_url: str, cnpj: str, certificado: CertificadoA1 | None = None,
                  timeout: int = 60, esperas_retry: tuple[int, ...] = (5, 15),
                  dormir: Callable[[float], None] = time.sleep, sessao: requests.Session | None = None):
         self.base_url = base_url.rstrip("/")
@@ -27,28 +34,20 @@ class AdnClient:
         self._dormir = dormir
         self._sessao = sessao or requests.Session()
         if certificado:
-            self._montar_certificado(*certificado)
+            self._montar_certificado(certificado)
 
-    def _montar_certificado(self, pfx: Path, senha: Segredo):
+    def _montar_certificado(self, cert: CertificadoA1):
         try:
             from requests_pkcs12 import Pkcs12Adapter
-        
         except ImportError:
             raise errors.AdnCertificadoInvalido("Falta a biblioteca requests-pkcs12. Rode: pip install requests-pkcs12")
-        
         try:
-            adaptador = Pkcs12Adapter(pkcs12_filename=str(pfx), pkcs12_password=senha.revelar())
-
-        except OSError as e:
-            raise errors.AdnCertificadoInvalido(
-                f"Não consegui ler o arquivo do certificado ({e.strerror or e}). Confira a permissão de "
-                "acesso e se a unidade de rede está conectada.") from None
-        
+            adaptador = Pkcs12Adapter(pkcs12_data=cert.pfx,
+                                      pkcs12_password=cert.senha.revelar() if cert.senha else None)
         except ValueError as e:
             raise errors.AdnCertificadoInvalido(
-                f"Não consegui abrir o certificado: senha incorreta ou arquivo .pfx inválido ({e}). "
-                "Para investigar: python tools/diagnosticar_certificado.py") from None
-        
+                f"Não consegui abrir o certificado da Informe ({cert.origem}): {e}") from None
+
         self._sessao.mount(self.base_url, adaptador)
 
     # ------------------------------------------------------------ API pública
@@ -72,8 +71,8 @@ class AdnClient:
                 r = self._sessao.get(url, params=params, timeout=self.timeout)
             except requests.exceptions.SSLError:
                 raise errors.AdnTlsError(
-                    "Falha no TLS ao conectar. Confira: certificado vencido, senha errada, arquivo .pfx errado "
-                    "ou certificado A3 (cartão/token), que não serve para o robô.") from None
+                    "Falha no TLS ao conectar. Confira o certificado A1 da Informe no Key Vault (vencido, "
+                    "revogado ou importado sem a chave privada).") from None
             except requests.exceptions.ConnectionError:
                 raise errors.AdnConexaoError(
                     "Não consegui conectar ao servidor. Confira a internet e a URL base (--base-url).") from None
@@ -101,13 +100,39 @@ def _json_ou_none(r: requests.Response):
         return None
 
 
+def _erros(js) -> list[dict]:
+    erros = (js.get("Erros") or js.get("erros") or []) if isinstance(js, dict) else []
+    return [e for e in erros if isinstance(e, dict)]
+
+
+def _codigos(js) -> list[str]:
+    return [str(e.get("Codigo") or e.get("codigo") or "") for e in _erros(js)]
+
+
+def _detalhe(js) -> str:
+    """Código e descrição do primeiro erro do ADN, para a mensagem do robô."""
+    for e in _erros(js):
+        partes = [str(e.get(k) or e.get(k.lower()) or "").strip() for k in ("Codigo", "Descricao")]
+        texto = " ".join(p for p in partes if p)
+        if texto:
+            return f" [ADN: {texto[:200]}]"
+    return ""
+
+
+def _sem_procuracao(r: requests.Response, js) -> bool:
+    texto = r.text.lower()
+    return (any(c in CODIGOS_SEM_PROCURACAO for c in _codigos(js))
+            or any(c.lower() in texto for c in CODIGOS_SEM_PROCURACAO) or "procura" in texto)
+
+
 def _levantar_erro(r: requests.Response, js) -> NoReturn:
+    if r.status_code in (400, 401, 403) and _sem_procuracao(r, js):
+        raise errors.AdnSemProcuracao(f"Sem procuração: {MSG_SEM_PROCURACAO}{_detalhe(js)}")
     if r.status_code == 403:
-        raise errors.AdnAcessoNegado(
-            "Acesso negado (403). O CNPJ consultado precisa ter a mesma raiz do CNPJ do certificado.")
+        # com o certificado da Informe, toda consulta é de outro CNPJ: 403 é falta de autorização para ele
+        raise errors.AdnSemProcuracao(f"Acesso negado (403): {MSG_SEM_PROCURACAO}{_detalhe(js)}")
     if r.status_code == 400:
-        codigos = [str(e.get("Codigo") or e.get("codigo") or "")
-                   for e in (js.get("Erros") or [] if isinstance(js, dict) else [])]
+        codigos = _codigos(js)
         if "E2242" in codigos or "E2242" in r.text:
             raise errors.AdnCertificadoPessoaFisica(
                 "Erro E2242: certificado de pessoa física (e-CPF). A consulta precisa ser feita sem o "

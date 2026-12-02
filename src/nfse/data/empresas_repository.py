@@ -1,4 +1,4 @@
-"""Cadastro das empresas no banco: dados do Acessórias, certificado e estado do robô no ADN."""
+"""Cadastro das empresas no banco: dados do Acessórias e estado do robô no ADN."""
 from __future__ import annotations
 
 from dataclasses import fields
@@ -65,24 +65,6 @@ class EmpresasRepository:
     def definir_codigo_dominio(self, cnpj: str, codigo: str) -> bool:
         return self.con.executar(f"UPDATE {self.con.empresas} SET codigo_dominio=? WHERE cnpj=?",
                                  (codigo, cnpj)).rowcount > 0
-
-    # ------------------------------------------------------------ certificado
-    def definir_certificado(self, cnpj: str, arquivo: str, titular: str, validade: str):
-        self.con.executar(f"UPDATE {self.con.empresas} SET cert_arquivo=?, cert_titular=?, cert_validade=? WHERE cnpj=?",
-                          (arquivo, titular, validade, cnpj))
-
-    def limpar_certificado(self, cnpj: str):
-        self.definir_certificado(cnpj, "", "", "")
-
-    def lembrar_certificado(self, arquivo: str, titular: str, nome: str, validade: str):
-        self.con.executar(f"INSERT INTO {self.con.nome('certificados')} (arquivo, titular, nome, validade, lido_em) "
-                          "VALUES (?, ?, ?, ?, ?) ON CONFLICT (arquivo) DO UPDATE SET titular=excluded.titular, "
-                          "nome=excluded.nome, validade=excluded.validade, lido_em=excluded.lido_em",
-                          (arquivo, titular, nome, validade, agora()))
-
-    def titulares_conhecidos(self) -> dict[str, str]:
-        """arquivo -> CNPJ titular, dos certificados já abertos alguma vez."""
-        return dict(self.con.executar(f"SELECT arquivo, titular FROM {self.con.nome('certificados')}").fetchall())
 
     # ------------------------------------------------------------ robô
     def registrar_execucao(self, cnpj: str, situacao: str, mensagem: str = ""):

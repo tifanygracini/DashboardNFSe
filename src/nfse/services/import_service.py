@@ -1,8 +1,12 @@
-"""Pasta de XMLs de uma empresa -> banco. Pode rodar várias vezes: (empresa, chave de acesso) evita duplicidade."""
+"""XMLs de uma empresa (pasta local ou Blob Storage) -> banco.
+
+Pode rodar várias vezes: (empresa, chave de acesso) evita duplicidade.
+"""
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-from nfse.data import DestinoBanco, NotasRepository, XmlStorage, conectar
+from nfse.data import DestinoBanco, NotasRepository, conectar
+from nfse.data.xml_storage import Armazem
 from nfse.parsers.evento_parser import chave_cancelada
 from nfse.parsers.nfse_parser import ler_nota
 
@@ -22,19 +26,20 @@ class ResultadoImportacao:
 
 
 class ImportService:
-    def __init__(self, storage: XmlStorage, destino: DestinoBanco, cnpj_empresa: str):
+    def __init__(self, storage: Armazem, destino: DestinoBanco, cnpj_empresa: str):
         self.storage = storage
         self.destino = destino
         self.cnpj_empresa = cnpj_empresa
 
-    def importar(self) -> ResultadoImportacao:
+    def importar(self, itens: list | None = None) -> ResultadoImportacao:
+        """`itens`: só esses arquivos (os recém-baixados); None = todos os XMLs da empresa."""
         res = ResultadoImportacao()
         cancelamentos: list[str] = []
         with conectar(self.destino) as con:
             repo = NotasRepository(con, self.cnpj_empresa)
-            for arq in self.storage.listar():
+            for arq in (self.storage.listar() if itens is None else itens):
                 try:
-                    raiz = ET.parse(arq).getroot()
+                    raiz = ET.fromstring(self.storage.ler(arq))
                     chave = chave_cancelada(raiz)
                     if chave:
                         cancelamentos.append(chave)
