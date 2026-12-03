@@ -127,6 +127,8 @@ def test_carteira_lista_todas_as_empresas(settings):
     valores = re.findall(r'class="metrica__valor">([^<]+)<', r.text)
     assert valores[0] == "3" and valores[3] == "1"  # o MEI não deu procuração
     assert "Simples Nacional" in r.text and "Lucro Presumido" in r.text and 'id="dados-grafico"' in r.text
+    # o gráfico Prestados × tomados fica entre os totais e a lista de empresas
+    assert r.text.index('class="metricas"') < r.text.index('id="grafico-mensal"') < r.text.index('class="empresas"')
     assert "Exportar lista" not in r.text
     assert "'unsafe-inline'" in r.headers["content-security-policy"]
 

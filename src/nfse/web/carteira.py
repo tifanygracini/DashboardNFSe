@@ -23,7 +23,7 @@ from nfse.web.marca import Marca
 
 from . import evolucao, painel
 
-POR_PAGINA = 50
+POR_PAGINA = 20
 MESES_PADRAO = 12
 
 SITUACOES = {
